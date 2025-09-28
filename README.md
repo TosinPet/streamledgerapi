@@ -1,61 +1,240 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Stream Ledger API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A Laravel 12-based API for managing user wallets and transactions. The API supports user registration, login, transaction creation (credit/debit), transaction export, and wallet balance management.  
 
-## About Laravel
+---
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Table of Contents
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+1. [Setup & Installation](#setup--installation)  
+2. [Environment Configuration](#environment-configuration)  
+3. [Database & Migrations](#database--migrations)  
+4. [Design Choices & Trade-offs](#design-choices--trade-offs)  
+5. [API Endpoints](#api-endpoints)  
+6. [Kafka Event Streaming](#kafka-event-streaming)  
+7. [Transaction Export Job](#transaction-export-job)  
+8. [Testing](#testing)  
+9. [Postman Collection](#postman-collection)  
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+---
 
-## Learning Laravel
+## Setup & Installation
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+1. Clone the repository:
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+```bash
+git clone <repo_url>
+cd streamledger_api
+````
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+2. Install dependencies:
 
-## Laravel Sponsors
+```bash
+composer install
+npm install
+```
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+3. Copy the environment file and set your configuration:
 
-### Premium Partners
+```bash
+cp .env.example .env
+php artisan key:generate
+```
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+4. Configure `.env` with your database credentials:
 
-## Contributing
+```dotenv
+DB_CONNECTION=pgsql
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_DATABASE=streamledgerapi
+DB_USERNAME=postgres
+DB_PASSWORD=123456
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+5. Run migrations and seeders:
 
-## Code of Conduct
+```bash
+php artisan migrate --seed
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+6. Serve the application:
 
-## Security Vulnerabilities
+```bash
+php artisan serve
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Your API should now be accessible at `http://127.0.0.1:8000`.
+
+---
+
+## Environment Configuration
+
+Make sure your `.env` includes:
+
+```dotenv
+APP_NAME="Stream Ledger API"
+APP_ENV=local
+APP_DEBUG=true
+APP_URL=http://127.0.0.1:8000
+FILESYSTEM_DISK=local
+QUEUE_CONNECTION=database
+```
+
+---
+
+## Database & Migrations
+
+The application uses PostgreSQL. Ensure your database exists before running:
+
+```bash
+php artisan migrate:fresh
+```
+
+This will reset all tables. The key models are:
+
+* **User**: stores user information and reference ID (`ref`).
+* **Wallet**: linked to a user, tracks balance.
+* **Transaction**: logs credit/debit entries with balance snapshots.
+
+---
+
+## Design Choices & Trade-offs
+
+* **Sanctum Authentication**: Token-based authentication for API requests.
+* **Action Classes**: `CreateTransaction` encapsulates business logic for transactions.
+* **Factories & Testing**: User, Wallet, and Transaction factories enable fast PEST testing.
+
+**Trade-offs**:
+
+* Kafka integration was considered for real-time event streaming but required `ext-rdkafka` which caused version and dependency issues.
+* Transactions export is queued to avoid blocking API requests.
+
+---
+
+## API Endpoints
+
+| Endpoint               | Method | Description                             |
+| ---------------------- | ------ | --------------------------------------- |
+| `/register`            | POST   | Register a new user                     |
+| `/login`               | POST   | Login and get access token              |
+
+
+All authenticated API routes are versioned under `/api/v1` and require a valid Sanctum token:
+
+| Endpoint               | Method | Description                             |
+| ---------------------- | ------ | --------------------------------------- |
+| `/wallet`              | GET    | Retrieve wallet balance                  |
+| `/transactions`        | GET    | List user transactions                   |
+| `/transactions`        | POST   | Create a transaction (credit/debit)     |
+| `/transactions/export` | POST   | Export transactions to Excel (queued)   |
+
+**Notes**:  
+- All routes above require `Authorization: Bearer {token}` in the request header.  
+- Missing or expired tokens will return:
+
+```json
+{
+  "message": "Unauthenticated: Missing or invalid token."
+}
+
+**Response Example – Wallet**:
+
+```json
+{
+  "user": {
+    "id": 1,
+    "first_name": "Jane",
+    "last_name": "Doe",
+    "email": "jane@example.com"
+  },
+  "balance": 150.0
+}
+```
+
+---
+
+## Kafka Event Streaming
+
+* **Purpose**: On every transaction, the service should produce a Kafka message containing transaction data (`user_id`, `entry`, `amount`, `balance`, `timestamp`) to a `transactions` topic.
+
+### Kafka Integration Challenges
+
+The project uses the `mateusjunges/laravel-kafka` package to produce transaction messages to a Kafka topic (`transactions`). However, there are several challenges with local setup:
+
+- **Dependency Requirement:** The package requires the PHP extension `ext-rdkafka ^6.0`, which wraps the native `librdkafka` library.
+- **Setup Complexity:** Installing `librdkafka` and `ext-rdkafka` can be difficult on Windows, XAMPP, or Docker due to OS-level dependencies and version compatibility issues.
+- **PHP Version Conflicts:** Some binaries may not be compatible with PHP 8.2, causing Composer installation errors.
+- **Current Implementation:** Kafka is not fully integrated in this environment. Instead, transaction events are logged locally to Laravel’s log files. Once the extension is installed, jobs would asynchronously push messages to the Kafka topic.
+
+**Note:** Logging serves as a practical fallback while full Kafka integration is limited by the above constraints.
+
+
+---
+
+## Transaction Export Job
+
+* Exports user transactions to Excel using `Maatwebsite\Excel`.
+* Runs as a queued job: `ExportTransactionsJob`.
+* Workflow:
+
+  1. Job receives `User` instance.
+  2. Generates Excel file: `exports/transactions_user_{id}.xlsx`.
+  3. Stores file locally (disk: `public`).
+  4. Sends notification email with download URL.
+* Log file (`storage/logs/laravel.log`) will contain debug info for the export URL.
+
+---
+
+## Testing
+
+* **PEST** is used for feature tests.
+* Use `RefreshDatabase` trait to reset DB between tests.
+* Example command to run tests:
+
+```bash
+php artisan test
+# or
+vendor/bin/pest
+```
+
+* Tests include:
+
+  * `Auth`: register & login
+  * `Wallet`: show balance
+  * `Transaction`: create credit/debit, pagination, insufficient funds
+  * `TransactionExport`: ensures job dispatch
+
+---
+
+## Postman Collection
+
+You can explore the API using the Postman collection:
+
+* **Collection URL**: [Open in Postman](https://documenter.getpostman.com/view/19396003/2sB3QDwDR3)
+
+### Import Instructions
+
+1. Open Postman.
+2. Click `Import` → `Link`.
+3. Paste the collection URL above.
+4. Click `Continue` → `Import`.
+
+---
+
+## Notes & Tips
+
+* **Sanctum Authentication**: Missing or expired token will return:
+
+```json
+{
+  "message": "Unauthenticated: Missing or invalid token."
+}
+```
+
+---
 
 ## License
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+MIT License © Peter Adeniyi
+```
